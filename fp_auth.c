@@ -137,7 +137,7 @@ static enum bt_security_err auth_pairing_accept(struct bt_conn *conn,
 		return BT_SECURITY_ERR_AUTH_REQUIREMENT;
 	}
 
-	fp_keys_bt_auth_progress(conn, false);
+	fp_keys_bt_auth_progress(conn, true, false);
 
 	return BT_SECURITY_ERR_SUCCESS;
 }
@@ -189,7 +189,7 @@ static void auth_passkey_entry(struct bt_conn *conn)
 
 	size_t conn_idx = bt_conn_index(conn);
 	bt_auth_peer_passkeys[conn_idx] = USED_PASSKEY;
-	fp_keys_bt_auth_progress(conn, false);
+	fp_keys_bt_auth_progress(conn, true, false);
 	//LOG_DBG("auth_passkey_entry conn: %p", (void *)conn);
 	//(void)send_auth_cancel(conn);
 }
@@ -207,7 +207,7 @@ static void auth_passkey_confirm(struct bt_conn *conn, unsigned int passkey)
 	if (is_conn_handled(conn)) {
 		if (bt_auth_peer_passkeys[conn_idx] == EMPTY_PASSKEY) {
 			bt_auth_peer_passkeys[conn_idx] = passkey;
-			fp_keys_bt_auth_progress(conn, false);
+			fp_keys_bt_auth_progress(conn, true, false);
 		} else {
 			LOG_ERR("Unexpected passkey confirmation");
 			auth_reject = true;
@@ -246,6 +246,13 @@ static void pairing_complete(struct bt_conn *conn, bool bonded)
 	}
 
 	if (!is_conn_handled(conn)) {
+#if defined(CONFIG_BT_FAST_PAIR_RETROACTIVE_AK)
+		/* The peer paired without following the Fast Pair Procedure (for example, through
+		 * the OS Bluetooth settings). Allow a Retroactive Account Key write for a limited
+		 * time if the peer bonded.
+		 */
+		fp_keys_bt_auth_progress(conn, false, bonded);
+#endif
 		return;
 	}
 
@@ -280,7 +287,7 @@ static void pairing_complete(struct bt_conn *conn, bool bonded)
 			fp_storage_ak_bond_conn_confirm(conn, conn_info.le.dst);
 		}
 
-		fp_keys_bt_auth_progress(conn, true);
+		fp_keys_bt_auth_progress(conn, true, true);
 	} else {
 		LOG_ERR("Invalid conn security level after pairing: %p", (void *)conn);
 	}
@@ -354,6 +361,10 @@ int fp_auth_start(struct bt_conn *conn, bool send_pairing_req)
 	if (!err) {
 		bt_auth_peer_passkeys[conn_idx] = EMPTY_PASSKEY;
 		update_conn_handling(conn, true);
+		/* Mark the Fast Pair flow so that any pending Retroactive Account Key write window
+		 * for this connection is aborted.
+		 */
+		fp_keys_bt_auth_progress(conn, true, false);
 	}
 
 	return err;
@@ -386,7 +397,7 @@ int fp_auth_cmp_passkey(struct bt_conn *conn, uint32_t gatt_passkey, uint32_t *b
 	}
 
 	bt_auth_peer_passkeys[conn_idx] = USED_PASSKEY;
-	fp_keys_bt_auth_progress(conn, false);
+	fp_keys_bt_auth_progress(conn, true, false);
 
 	return err;
 }
@@ -416,7 +427,7 @@ int fp_auth_finalize(struct bt_conn *conn)
 		return -EACCES;
 	}
 
-	fp_keys_bt_auth_progress(conn, true);
+	fp_keys_bt_auth_progress(conn, true, true);
 
 	clear_conn_context(conn);
 

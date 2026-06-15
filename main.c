@@ -280,6 +280,40 @@ static enum bt_security_err pairing_accept(struct bt_conn *conn,
 	return ret;
 }
 
+/* Fixed passkey used only for traditional (non Fast Pair) pairing through the OS Bluetooth
+ * settings. A fixed value is acceptable for this sample; a product should use a random/unique key.
+ */
+#define APP_FIXED_PASSKEY 123456U
+
+static void auth_passkey_display(struct bt_conn *conn, unsigned int passkey)
+{
+	char addr[BT_ADDR_LE_STR_LEN];
+
+	bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
+	LOG_INF("Passkey for %s: %06u (enter this value on the peer to pair)", addr, passkey);
+}
+
+#if defined(CONFIG_BT_APP_PASSKEY)
+static uint32_t auth_app_passkey(struct bt_conn *conn)
+{
+	ARG_UNUSED(conn);
+
+	/* Returning a fixed passkey gives the global (non Fast Pair) authentication callbacks the
+	 * "display" capability, so a traditional pairing completes as an authenticated pairing.
+	 * This callback is not set in the Fast Pair overlay, so the Fast Pair flow is unaffected.
+	 */
+	return APP_FIXED_PASSKEY;
+}
+#endif /* CONFIG_BT_APP_PASSKEY */
+
+static void auth_cancel(struct bt_conn *conn)
+{
+	char addr[BT_ADDR_LE_STR_LEN];
+
+	bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
+	LOG_INF("Pairing cancelled: %s", addr);
+}
+
 static const char *volume_change_to_str(enum hids_helper_volume_change volume_change)
 {
 	const char *res = NULL;
@@ -416,6 +450,11 @@ static void init_work_handle(struct k_work *w)
 	int err;
 	static const struct bt_conn_auth_cb conn_auth_callbacks = {
 		.pairing_accept = pairing_accept,
+		.passkey_display = auth_passkey_display,
+#if defined(CONFIG_BT_APP_PASSKEY)
+		.app_passkey = auth_app_passkey,
+#endif
+		.cancel = auth_cancel,
 	};
 	static struct bt_conn_auth_info_cb auth_info_cb = {
 		.pairing_complete = pairing_complete
