@@ -122,6 +122,13 @@ config BT_FAST_PAIR_GATT_SERVICE_ADDITIONAL_DATA
 	help
 	  Add Fast Pair Service's Additional Data GATT characteristic.
 
+config BT_FAST_PAIR_GATT_SERVICE_MESSAGE_STREAM_PSM
+	bool "Fast Pair Service's Message Stream PSM GATT characteristic"
+	help
+	  Add Fast Pair Service's Message Stream PSM GATT characteristic.
+	  This encrypted-read characteristic allows a Fast Pair Seeker to obtain
+	  the LE Credit Based L2CAP PSM used for the Fast Pair Message Stream.
+
 # Override of the Bluetooth configuration defaults for the Google Fast Pair GATT service.
 config BT_GATT_AUTO_SEC_REQ
 	default n

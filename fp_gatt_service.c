@@ -53,6 +53,11 @@ enum fp_kbp_flags {
 
 #define MSG_ACTION_REQ_ADDITIONAL_DATA_MAX_LEN	5
 
+#define MSG_STREAM_PSM_STATE_UNAVAILABLE	0x02
+#define MSG_STREAM_PSM_STATE_READY		0x01
+#define LE_DYNAMIC_PSM_MIN			0x0080
+#define LE_DYNAMIC_PSM_MAX			0x00FF
+
 /* Fast Pair message type. */
 enum fp_msg_type {
 	/* Key-based Pairing Request. */
@@ -107,6 +112,10 @@ struct msg_seekers_passkey {
 /* Fast Pair information callback list. */
 static sys_slist_t fast_pair_info_cb_slist = SYS_SLIST_STATIC_INIT(&fast_pair_info_cb_slist);
 
+#if CONFIG_BT_FAST_PAIR_GATT_SERVICE_MESSAGE_STREAM_PSM
+static uint16_t message_stream_psm;
+#endif /* CONFIG_BT_FAST_PAIR_GATT_SERVICE_MESSAGE_STREAM_PSM */
+
 static void fp_info_cb_account_key_written_notify(struct bt_conn *conn);
 
 #if CONFIG_BT_FAST_PAIR_GATT_SERVICE_MODEL_ID
@@ -116,6 +125,14 @@ static ssize_t read_model_id(struct bt_conn *conn,
 			     uint16_t len,
 			     uint16_t offset);
 #endif /* CONFIG_BT_FAST_PAIR_GATT_SERVICE_MODEL_ID */
+
+#if CONFIG_BT_FAST_PAIR_GATT_SERVICE_MESSAGE_STREAM_PSM
+static ssize_t read_message_stream_psm(struct bt_conn *conn,
+				       const struct bt_gatt_attr *attr,
+				       void *buf,
+				       uint16_t len,
+				       uint16_t offset);
+#endif /* CONFIG_BT_FAST_PAIR_GATT_SERVICE_MESSAGE_STREAM_PSM */
 
 static ssize_t write_key_based_pairing(struct bt_conn *conn,
 				       const struct bt_gatt_attr *attr,
@@ -145,6 +162,12 @@ BT_GATT_PRIMARY_SERVICE(BT_FAST_PAIR_UUID_FPS),
 		BT_GATT_PERM_READ,
 		read_model_id, NULL, NULL),
 #endif /* CONFIG_BT_FAST_PAIR_GATT_SERVICE_MODEL_ID */
+#if CONFIG_BT_FAST_PAIR_GATT_SERVICE_MESSAGE_STREAM_PSM
+	BT_GATT_CHARACTERISTIC(BT_FAST_PAIR_UUID_MESSAGE_STREAM_PSM,
+		BT_GATT_CHRC_READ,
+		BT_GATT_PERM_READ_ENCRYPT,
+		read_message_stream_psm, NULL, NULL),
+#endif /* CONFIG_BT_FAST_PAIR_GATT_SERVICE_MESSAGE_STREAM_PSM */
 	BT_GATT_CHARACTERISTIC(BT_FAST_PAIR_UUID_KEY_BASED_PAIRING,
 		BT_GATT_CHRC_WRITE | BT_GATT_CHRC_NOTIFY,
 		BT_GATT_PERM_WRITE,
@@ -295,6 +318,47 @@ static ssize_t read_model_id(struct bt_conn *conn,
 	return res;
 }
 #endif /* CONFIG_BT_FAST_PAIR_GATT_SERVICE_MODEL_ID */
+
+#if CONFIG_BT_FAST_PAIR_GATT_SERVICE_MESSAGE_STREAM_PSM
+int bt_fast_pair_message_stream_psm_set(uint16_t psm)
+{
+	if ((psm != 0) && ((psm < LE_DYNAMIC_PSM_MIN) || (psm > LE_DYNAMIC_PSM_MAX))) {
+		return -EINVAL;
+	}
+
+	message_stream_psm = psm;
+
+	return 0;
+}
+
+static ssize_t read_message_stream_psm(struct bt_conn *conn,
+				       const struct bt_gatt_attr *attr,
+				       void *buf,
+				       uint16_t len,
+				       uint16_t offset)
+{
+	uint8_t rsp[sizeof(uint8_t) + sizeof(uint16_t)];
+	ssize_t res;
+
+	if (!bt_fast_pair_is_ready()) {
+		res = BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
+		LOG_INF("Message Stream PSM read: res=%d conn=%p, "
+			"Return error because Fast Pair is not enabled", res, (void *)conn);
+		return res;
+	}
+
+	rsp[0] = message_stream_psm ? MSG_STREAM_PSM_STATE_READY :
+				      MSG_STREAM_PSM_STATE_UNAVAILABLE;
+	sys_put_be16(message_stream_psm, &rsp[1]);
+
+	res = bt_gatt_attr_read(conn, attr, buf, len, offset, rsp, sizeof(rsp));
+
+	LOG_DBG("Message Stream PSM read: res=%d psm=0x%04x conn=%p",
+		res, message_stream_psm, (void *)conn);
+
+	return res;
+}
+#endif /* CONFIG_BT_FAST_PAIR_GATT_SERVICE_MESSAGE_STREAM_PSM */
 
 static int parse_key_based_pairing_write(const struct bt_conn *conn,
 					 struct msg_kbp_write *parsed_req,

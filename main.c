@@ -22,6 +22,7 @@ LOG_MODULE_REGISTER(fp_sample, LOG_LEVEL_INF);
 #include "bt_adv_helper.h"
 #include "hids_helper.h"
 #include "battery_module.h"
+#include "message_stream_module.h"
 
 #define RUN_STATUS_LED						DK_LED1
 #define CON_STATUS_LED						DK_LED2
@@ -443,6 +444,8 @@ static void button_changed(uint32_t button_state, uint32_t has_changed)
 static void fp_account_key_written(struct bt_conn *conn)
 {
 	LOG_INF("Fast Pair Account Key has been written");
+
+	(void)message_stream_module_battery_update_send();
 }
 
 static void init_work_handle(struct k_work *w)
@@ -513,6 +516,12 @@ static void init_work_handle(struct k_work *w)
 		return;
 	}
 
+	err = message_stream_module_init();
+	if (err) {
+		LOG_ERR("Message Stream module init failed (err %d)", err);
+		return;
+	}
+
 	err = dk_leds_init();
 	if (err) {
 		LOG_ERR("LEDs init failed (err %d)", err);
@@ -557,7 +566,7 @@ static void uart_cb(const struct device *dev, struct uart_event *evt, void *user
 	switch (evt->type) {
 
 	case UART_RX_RDY:
-	
+
 		/*for (size_t i = 0; i < evt->data.rx.len; i++) {
 			LOG_INF("Received byte: 0x%x", evt->data.rx.buf[evt->data.rx.offset + i]);
 		}*/
@@ -573,7 +582,7 @@ static void uart_cb(const struct device *dev, struct uart_event *evt, void *user
 }
  uint8_t passkey_rx_buf[7] = {0};
 int uart_input_init()
-{   
+{
 	int ret;
 	const struct device *uart= DEVICE_DT_GET(DT_NODELABEL(uart0));
 	if (!device_is_ready(uart)){
@@ -588,7 +597,9 @@ int uart_input_init()
 	ret = uart_rx_enable(uart ,passkey_rx_buf,sizeof(passkey_rx_buf),SYS_FOREVER_US);
 	if (ret) {
 		return 1;
-	} 
+	}
+
+	return 0;
 }
 int main(void)
 {
